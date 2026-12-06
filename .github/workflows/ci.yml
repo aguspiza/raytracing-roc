@@ -58,6 +58,17 @@ jobs:
           done
           objdump -d main | grep -c -E "vfmadd|vfmsub|vfnmadd|vfnmsub" || true
 
+      # The first sample of a pixel that differs, step by step, in C and in Roc.
+      - name: Trace one pixel in C and Roc
+        if: steps.test.outcome == 'failure'
+        shell: bash
+        run: |
+          gcc -O3 -ffp-contract=off tools/trace.c -o trace-c -lm
+          ./trace-c 721 598 > trace-c.txt
+          ./ray trace 721 598 > trace-roc.txt
+          diff trace-c.txt trace-roc.txt && echo "same trace" || true
+          echo "--- C"; head -c 3000 trace-c.txt
+
       - name: Fail if the image differs
         if: steps.test.outcome == 'failure'
         run: exit 1

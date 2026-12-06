@@ -448,8 +448,107 @@ samples = |args| {
 	$ns
 }
 
+# Debugging: the path of one pixel's first sample as bit patterns, the same lines
+# as tools/trace.c prints for raytracing-c, and the bits of the F32 constants.
+fb : F32 -> Str
+fb = |f| f.to_bits().to_str()
+
+vb : Str, V3 -> Str
+vb = |name, v| " ${name}=${fb(v.x)},${fb(v.y)},${fb(v.z)}"
+
+constants : {} -> Str
+constants = |_| {
+	pi : F32
+	pi = 3.14159265
+	lens : F32
+	lens = 0.005
+	tilt : F32
+	tilt = 0.2
+	a : F32
+	a = 0.0001
+	b : F32
+	b = 255.99
+	c : F32
+	c = 0.95
+	d : F32
+	d = 0.8
+	e : F32
+	e = 0.9
+	f : F32
+	f = 0.01
+	g : F32
+	g = 1.5
+	h : F32
+	h = 0.4
+	i : F32
+	i = 0.7
+	j : F32
+	j = 0.6
+	"constants pi=${fb(pi)} lens=${fb(lens)} tilt=${fb(tilt)} 0.0001=${fb(a)} 255.99=${fb(b)} 0.95=${fb(c)} 0.8=${fb(d)} 0.9=${fb(e)} 0.01=${fb(f)} 1.5=${fb(g)} 0.4=${fb(h)} 0.7=${fb(i)} 0.6=${fb(j)} t_min=${fb(t_min)} angle=${fb(20.0 * pi / 180.0 / 2.0)} tan=${fb(F32.tan(20.0 * pi / 180.0 / 2.0))}"
+}
+
+trace : List(Sphere), Cam, U32, U32 -> Str
+trace = |spheres, cam, x, y| {
+	var $lines = [constants({}), "spheres ${spheres.len().to_str()}${vb("corner", cam.corner)}${vb("hor", cam.hor)}${vb("vert", cam.vert)}"]
+	s0 = rng_hash(y * width + x + 1)
+	d = in_disk(step2(s0))
+	var $ray = cam_ray(cam, (x.to_f32() + unif(s0)) / width.to_f32(), (y.to_f32() + unif(step(s0))) / height.to_f32(), vec2_of(d))
+	var $s = step2(d)
+	var $acc = one
+	var $bounce = 0.U32
+	while $bounce < 49 {
+		h = hit(spheres, $ray)
+		hit_str = if (h.found) h.i.to_str() else "-1"
+		$lines = $lines.append("bounce ${$bounce.to_str()} s=${$s.to_str()}${vb("a", $ray.a)}${vb("b", $ray.b)} hit=${hit_str} t=${fb(h.t)}")
+		if !h.found {
+			return Str.join_with($lines, "\n")
+		}
+		sp = match spheres.get(h.i) {
+			Ok(found) => found
+			Err(_) => crash "no such sphere"
+		}
+		if sp.kind == Dielectric {
+			b = $ray.b
+			p = add($ray.a, scale(b, h.t))
+			nrm = divk(sub(p, vec(sp.ox, sp.oy, sp.oz)), sp.rad)
+			bn = dot(b, nrm)
+			inside = bn > 0.0
+			out = if (inside) neg(nrm) else nrm
+			ni = if (inside) sp.param else 1.0 / sp.param
+			cos0 = 0.0 - bn / len(b)
+			cosine = if (inside) 0.0 - cos0 * sp.param else cos0
+			nv = unit_of(b)
+			dt = dot(nv, out)
+			disc = 1.0 - ni * ni * (1.0 - dt * dt)
+			sch = schlick(cosine, sp.param)
+			through = if (disc > 0.0 and unif($s) > sch) "1" else "0"
+			$lines = $lines.append("  glass cosine=${fb(cosine)} schlick=${fb(sch)} u=${fb(unif($s))} disc=${fb(disc)} through=${through}")
+		}
+		next = scatter(sp, $ray, h.t, $acc, $s)
+		if next.dead {
+			$lines = $lines.append("dead")
+			return Str.join_with($lines, "\n")
+		}
+		$ray = next.ray
+		$acc = next.acc
+		$s = next.s
+		$bounce = $bounce + 1
+	}
+	Str.join_with($lines, "\n")
+}
+
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
+	texts = args.map(|arg| OsStr.to_str_try(arg).ok_or(""))
+	match texts {
+		["trace", xs, ys] => {
+			x = U32.from_str(xs).ok_or(0)
+			y = U32.from_str(ys).ok_or(0)
+			Stdout.line!(trace(build_scene({}), new_cam(vec(-1.0, 1.0, 18.0), vec(0.0, 1.0, -1.0)), x, y))?
+			return Ok({})
+		}
+		_ => {}
+	}
 	ns = samples(args)
 	Stdout.line!("rendering 1200x600 at ${ns.to_str()} samples per pixel")?
 	spheres = build_scene({})
