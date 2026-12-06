@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Roc 0.1.0
+        run: |
+          f=roc-linux_x86_64-0.1.0.tar.gz
+          curl --proto '=https' --tlsv1.2 -fsSL -O "https://github.com/roc-lang/roc/releases/download/0.1.0/$f"
+          echo "40f3e43f762dbf18597201739a6f645badcd05edbf9ea353805c5453a9336cfd  $f" | sha256sum -c -
+          tar -xf "$f"
+          echo "$PWD/roc-linux_x86_64-0.1.0" >> "$GITHUB_PATH"
+
+      - name: Roc version
+        run: roc version
+
+      - name: Checkout raytracing-c
+        uses: actions/checkout@v4
+        with:
+          repository: aguspiza/raytracing-c
+          path: raytracing-c
+
+      - name: Test (sha256 of ray.tga)
+        id: test
+        continue-on-error: true
+        shell: bash
+        run: ./test.sh
+
+      # On a mismatch, how far from C: differing pixels and the largest
+      # difference of a byte, at 1 sample per pixel.
+      - name: Compare with C pixel by pixel
+        shell: bash
+        run: |
+          gcc -O3 -march=native -ffp-contract=off raytracing-c/main.c -o ray-c -lm
+          mkdir -p c && (cd c && ../ray-c 1 >/dev/null)
+          ./ray 1 >/dev/null
+          python3 - <<'PY'
+          a = open("c/ray.tga", "rb").read()
+          b = open("ray.tga", "rb").read()
+          print("sizes", len(a), len(b))
+          px = [i for i in range(18, min(len(a), len(b)), 3) if a[i:i + 3] != b[i:i + 3]]
+          worst = max((abs(a[i] - b[i]) for i in range(18, min(len(a), len(b)))), default=0)
+          print(f"differing pixels: {len(px)} of {(len(a) - 18) // 3}, largest byte difference {worst}")
+          PY
+
+      - name: Fail if the image differs
+        if: steps.test.outcome == 'failure'
+        run: exit 1
+
+      - name: Benchmark against C
+        shell: bash
+        run: |
+          mv raytracing-c ../raytracing-c
+          ./bench.sh | tee -a "$GITHUB_STEP_SUMMARY"
