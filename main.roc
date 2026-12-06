@@ -167,7 +167,7 @@ new_cam = |from, to| {
 	fd = len(dist)
 	pi : F32
 	pi = 3.14159265
-	hh = F32.tan(20.0 * pi / 180.0 / 2.0)
+	hh = tan32(20.0 * pi / 180.0 / 2.0)
 	hw = 2.0 * hh
 	# v points up; rows go top to bottom, so the corner is the top left and the
 	# vertical span points down
@@ -304,16 +304,15 @@ schlick : F32, F32 -> F32
 schlick = |cosine, ri| {
 	r0 = (1.0 - ri) / (1.0 + ri)
 	r = r0 * r0
-	r + (1.0 - r) * pow5(1.0 - cosine)
+	r + (1.0 - r) * F32.pow(1.0 - cosine, 5.0)
 }
 
-# x^5 as C's powf(x, 5.0f) gives it. glibc's powf works in double and rounds
-# once, so it is almost always the correctly rounded result. Roc's F32.pow is
-# fdlibm's binary32 powf, which is off by one bit for some inputs, and that flips
-# a few reflect-or-refract choices in the glass (742 of 720,000 pixels at 1 spp).
-# Raising in F64 and rounding once gives glibc's value.
-pow5 : F32 -> F32
-pow5 = |x| F64.pow(x.to_f64(), 5.0).to_f32_wrap()
+# tanf as C gets it from glibc, which is correctly rounded. Roc's F32.tan (its
+# own binary32 code) returns the field-of-view tangent one bit higher (1043631889
+# against glibc's 1043631888), which moves the camera by that bit and changes 742
+# of 720,000 pixels at 1 spp. The tangent in F64, rounded once, is glibc's value.
+tan32 : F32 -> F32
+tan32 = |x| F64.tan(x.to_f64()).to_f32_wrap()
 
 # What a bounce leaves: the next ray, the color so far, the generator state,
 # and whether the ray died (a metal reflection into the surface: black).
@@ -484,7 +483,7 @@ constants = |_| {
 	i = 0.7
 	j : F32
 	j = 0.6
-	"constants pi=${fb(pi)} lens=${fb(lens)} tilt=${fb(tilt)} 0.0001=${fb(a)} 255.99=${fb(b)} 0.95=${fb(c)} 0.8=${fb(d)} 0.9=${fb(e)} 0.01=${fb(f)} 1.5=${fb(g)} 0.4=${fb(h)} 0.7=${fb(i)} 0.6=${fb(j)} t_min=${fb(t_min)} angle=${fb(20.0 * pi / 180.0 / 2.0)} tan=${fb(F32.tan(20.0 * pi / 180.0 / 2.0))}"
+	"constants pi=${fb(pi)} lens=${fb(lens)} tilt=${fb(tilt)} 0.0001=${fb(a)} 255.99=${fb(b)} 0.95=${fb(c)} 0.8=${fb(d)} 0.9=${fb(e)} 0.01=${fb(f)} 1.5=${fb(g)} 0.4=${fb(h)} 0.7=${fb(i)} 0.6=${fb(j)} t_min=${fb(t_min)} angle=${fb(20.0 * pi / 180.0 / 2.0)} tan=${fb(tan32(20.0 * pi / 180.0 / 2.0))}"
 }
 
 trace : List(Sphere), Cam, U32, U32 -> Str
