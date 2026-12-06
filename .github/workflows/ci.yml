@@ -33,30 +33,22 @@ jobs:
         shell: bash
         run: ./test.sh
 
-      # On a mismatch, how far from C: differing pixels and the largest
-      # difference of a byte, at 1 sample per pixel.
-      # Against C built as usual, and C with fused multiply-adds allowed (does
-      # Roc's LLVM backend fuse them?), with and without the host's FMA unit.
+      # On a mismatch, how far from C: differing pixels and the largest byte
+      # difference, at 1 sample per pixel.
       - name: Compare with C pixel by pixel
         shell: bash
         run: |
           ./ray 1 >/dev/null
-          for v in "off native" "fast native" "fast x86-64-v3" "off x86-64"; do
-            set -- $v
-            gcc -O3 -march=$2 -ffp-contract=$1 raytracing-c/main.c -o ray-c -lm
-            rm -rf c && mkdir c && (cd c && ../ray-c 1 >/dev/null)
-            echo "C with -ffp-contract=$1 -march=$2:"
-            python3 - <<'PY'
+          gcc -O3 -march=native -ffp-contract=off raytracing-c/main.c -o ray-c -lm
+          rm -rf c && mkdir c && (cd c && ../ray-c 1 >/dev/null)
+          python3 - <<'PY'
           a = open("c/ray.tga", "rb").read()
           b = open("ray.tga", "rb").read()
           px = [(i - 18) // 3 for i in range(18, min(len(a), len(b)), 3) if a[i:i + 3] != b[i:i + 3]]
           worst = max((abs(a[i] - b[i]) for i in range(18, min(len(a), len(b)))), default=0)
-          rows = sorted({600 - 1 - p // 1200 for p in px})
-          print(f"  differing pixels: {len(px)} of {(len(a) - 18) // 3}, largest byte difference {worst}")
-          print(f"  first ones (x, y): {[(p % 1200, 599 - p // 1200) for p in px[:8]]}, rows {rows[:5]}..{rows[-3:] if rows else []}")
+          print(f"differing pixels: {len(px)} of {(len(a) - 18) // 3}, largest byte difference {worst}")
+          print(f"first ones (x, y): {[(p % 1200, 599 - p // 1200) for p in px[:8]]}")
           PY
-          done
-          objdump -d main | grep -c -E "vfmadd|vfmsub|vfnmadd|vfnmsub" || true
 
       # The first sample of a pixel that differs, step by step, in C and in Roc.
       - name: Trace one pixel in C and Roc
