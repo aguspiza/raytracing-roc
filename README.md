@@ -75,4 +75,4 @@ thread.
 On one thread Roc is 2.4 times slower than C. It runs the hit test one sphere
 at a time over a list of records, where gcc runs 8 at a time over flat arrays.
 The rest of the gap with more threads is the missing concurrency. The binary
-includes the basic-cli platform's host, which is most of its size.
+includes the basic-cli platform's host.
