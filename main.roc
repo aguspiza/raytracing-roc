@@ -304,8 +304,16 @@ schlick : F32, F32 -> F32
 schlick = |cosine, ri| {
 	r0 = (1.0 - ri) / (1.0 + ri)
 	r = r0 * r0
-	r + (1.0 - r) * F32.pow(1.0 - cosine, 5.0)
+	r + (1.0 - r) * pow5(1.0 - cosine)
 }
+
+# x^5 as C's powf(x, 5.0f) gives it. glibc's powf works in double and rounds
+# once, so it is almost always the correctly rounded result. Roc's F32.pow is
+# fdlibm's binary32 powf, which is off by one bit for some inputs, and that flips
+# a few reflect-or-refract choices in the glass (742 of 720,000 pixels at 1 spp).
+# Raising in F64 and rounding once gives glibc's value.
+pow5 : F32 -> F32
+pow5 = |x| F64.pow(x.to_f64(), 5.0).to_f32_wrap()
 
 # What a bounce leaves: the next ray, the color so far, the generator state,
 # and whether the ray died (a metal reflection into the surface: black).
